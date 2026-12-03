@@ -884,6 +884,33 @@ public class OrderServiceTest {
     }
 
     @Test
+    void rejectsProcessingPaymentForCancelledOrder() {
+
+        Order order = new Order(
+                List.of(new OrderItem(
+                        new MenuItem("Pizza", 15, true), 2
+                )),
+                0
+        );
+
+        order.cancel();
+
+        PaymentService paymentService = mock(PaymentService.class);
+
+        OrderService service = new OrderService(
+                mock(OrderObserver.class),
+                new DeliveryCostCalculator(2),
+                paymentService
+        );
+
+        assertThrows(IllegalStateException.class,
+                () -> service.processPayment(order, PaymentMethod.CASH));
+
+        assertNull(order.getPayment());
+        verifyNoInteractions(paymentService);
+    }
+
+    @Test
     void rejectsProcessingPaymentTwiceForSameOrder() {
 
         Order order = new Order(

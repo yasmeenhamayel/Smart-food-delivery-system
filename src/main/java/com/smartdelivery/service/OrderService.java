@@ -207,6 +207,12 @@ public class OrderService {
             throw new IllegalArgumentException("Null Payment Method");
         }
 
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            throw new IllegalStateException(
+                    "Cannot process payment for a cancelled order"
+            );
+        }
+
         if (order.getPayment() != null) {
             throw new IllegalStateException("Order already has a payment");
         }
