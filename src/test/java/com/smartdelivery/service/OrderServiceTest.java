@@ -792,4 +792,130 @@ public class OrderServiceTest {
         assertNull(order.getDriver());
         assertEquals(DriverStatus.AVAILABLE, driver.getStatus());
     }
+
+    // =========================
+    // US4 - Payment Tests (Mockito)
+    // =========================
+
+    @Test
+    void processesPaymentSuccessfullyAndRecordsItInOrder() {
+
+        Order order = new Order(
+                List.of(new OrderItem(
+                        new MenuItem("Pizza", 15, true), 3
+                )),
+                10
+        );
+
+        PaymentService paymentService = mock(PaymentService.class);
+
+        Payment expectedPayment = new Payment(
+                55, PaymentMethod.CASH
+        );
+        expectedPayment.completePayment();
+
+        when(paymentService.processPayment(
+                55.0, PaymentMethod.CASH
+        )).thenReturn(expectedPayment);
+
+        OrderService service = new OrderService(
+                mock(OrderObserver.class),
+                new DeliveryCostCalculator(2),
+                paymentService
+        );
+
+        Payment result = service.processPayment(
+                order, PaymentMethod.CASH
+        );
+
+        assertNotNull(result);
+        assertSame(expectedPayment, result);
+        assertSame(expectedPayment, order.getPayment());
+
+        assertEquals(55.0, result.getAmount(), 0.001);
+        assertEquals(PaymentMethod.CASH, result.getMethod());
+        assertEquals(PaymentStatus.COMPLETED, result.getStatus());
+
+        verify(paymentService).processPayment(
+                55.0, PaymentMethod.CASH
+        );
+    }
+
+    @Test
+    void rejectsProcessingPaymentForNullOrder() {
+
+        PaymentService paymentService = mock(PaymentService.class);
+
+        OrderService service = new OrderService(
+                mock(OrderObserver.class),
+                new DeliveryCostCalculator(2),
+                paymentService
+        );
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.processPayment(null, PaymentMethod.CASH));
+
+        verifyNoInteractions(paymentService);
+    }
+
+    @Test
+    void rejectsProcessingPaymentWithNullMethod() {
+
+        Order order = new Order(
+                List.of(new OrderItem(
+                        new MenuItem("Pizza", 15, true), 2
+                )),
+                0
+        );
+
+        PaymentService paymentService = mock(PaymentService.class);
+
+        OrderService service = new OrderService(
+                mock(OrderObserver.class),
+                new DeliveryCostCalculator(2),
+                paymentService
+        );
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.processPayment(order, null));
+
+        assertNull(order.getPayment());
+        verifyNoInteractions(paymentService);
+    }
+
+    @Test
+    void rejectsProcessingPaymentTwiceForSameOrder() {
+
+        Order order = new Order(
+                List.of(new OrderItem(
+                        new MenuItem("Pizza", 15, true), 2
+                )),
+                0
+        );
+
+        PaymentService paymentService = mock(PaymentService.class);
+
+        Payment payment = new Payment(30, PaymentMethod.CASH);
+        payment.completePayment();
+
+        when(paymentService.processPayment(
+                30.0, PaymentMethod.CASH
+        )).thenReturn(payment);
+
+        OrderService service = new OrderService(
+                mock(OrderObserver.class),
+                new DeliveryCostCalculator(2),
+                paymentService
+        );
+
+        service.processPayment(order, PaymentMethod.CASH);
+
+        assertThrows(IllegalStateException.class,
+                () -> service.processPayment(order, PaymentMethod.CASH));
+
+        verify(paymentService, times(1)).processPayment(
+                30.0, PaymentMethod.CASH
+        );
+    }
+
 }

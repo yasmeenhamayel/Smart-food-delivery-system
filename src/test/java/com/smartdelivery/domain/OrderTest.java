@@ -222,6 +222,26 @@ class OrderTest {
     }
 
     @Test
+    void makesDriverAvailableAfterOrderIsDelivered() {
+        Order order = createOrder();
+
+        Driver driver = new Driver(
+                "D1", "Ahmad", 32.2211, 35.2544, 15
+        );
+
+        order.assignDriver(driver);
+
+        order.confirm();
+        order.startPreparing();
+        order.markReady();
+        order.markOutForDelivery();
+        order.markDelivered();
+
+        assertEquals(OrderStatus.DELIVERED, order.getStatus());
+        assertEquals(DriverStatus.AVAILABLE, driver.getStatus());
+    }
+
+    @Test
     void rejectsMarkingOrderDeliveredBeforeOutForDelivery() {
         Order order = createOrder();
 
@@ -306,10 +326,11 @@ class OrderTest {
 
         assertThrows(IllegalStateException.class,
                 () -> order.assignDriver(driver));
-                assertEquals(OrderStatus.DELIVERED, order.getStatus());
 
+        assertEquals(OrderStatus.DELIVERED, order.getStatus());
         assertNull(order.getDriver());
         assertEquals(DriverStatus.AVAILABLE, driver.getStatus());
+
         verify(observer, never()).onDriverAssigned(any(), any());
     }
 
