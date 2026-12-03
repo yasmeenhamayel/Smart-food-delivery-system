@@ -1,3 +1,4 @@
+
 package com.smartdelivery.domain;
 
 import com.smartdelivery.observer.OrderObserver;
@@ -268,5 +269,39 @@ class OrderDriverAssignmentTest {
         order.assignDriver(driver, 3);
 
         verify(observer).onDriverAssigned(order, driver);
+    }
+
+    // =========================
+    // Cancelled order assignment
+    // =========================
+
+    @Test
+    void cancelledOrderRejectsAssignmentWithoutDistance() {
+        Order order = lightOrder();
+        Driver driver = new Driver("D1", "Ahmad", 32.2, 35.2, 10);
+
+        order.cancel();
+
+        assertThrows(IllegalStateException.class,
+                () -> order.assignDriver(driver));
+
+        assertNull(order.getDriver());
+        assertEquals(DriverStatus.AVAILABLE, driver.getStatus());
+        assertEquals(OrderStatus.CANCELLED, order.getStatus());
+    }
+
+    @Test
+    void cancelledOrderRejectsAssignmentWithDistance() {
+        Order order = lightOrder();
+        Driver driver = new Driver("D1", "Ahmad", 32.2, 35.2, 10);
+
+        order.cancel();
+
+        assertThrows(IllegalStateException.class,
+                () -> order.assignDriver(driver, 5));
+
+        assertNull(order.getDriver());
+        assertEquals(DriverStatus.AVAILABLE, driver.getStatus());
+        assertEquals(OrderStatus.CANCELLED, order.getStatus());
     }
 }

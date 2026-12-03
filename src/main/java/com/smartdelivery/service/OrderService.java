@@ -1,3 +1,4 @@
+
 package com.smartdelivery.service;
 
 import com.smartdelivery.domain.*;
@@ -14,9 +15,20 @@ public class OrderService {
 
     private final OrderObserver notificationObserver;
     private final DeliveryCostCalculator deliveryCostCalculator;
+    private final PaymentService paymentService;
 
+    // Original constructor kept for backward compatibility
     public OrderService(OrderObserver notificationObserver,
                         DeliveryCostCalculator deliveryCostCalculator) {
+
+        this(notificationObserver, deliveryCostCalculator,
+                new PaymentService());
+    }
+
+    // Constructor with PaymentService dependency
+    public OrderService(OrderObserver notificationObserver,
+                        DeliveryCostCalculator deliveryCostCalculator,
+                        PaymentService paymentService) {
 
         if (notificationObserver == null) {
             throw new IllegalArgumentException("Notification observer cannot be null");
@@ -26,8 +38,13 @@ public class OrderService {
             throw new IllegalArgumentException("Delivery cost calculator cannot be null");
         }
 
+        if (paymentService == null) {
+            throw new IllegalArgumentException("Payment service cannot be null");
+        }
+
         this.notificationObserver = notificationObserver;
         this.deliveryCostCalculator = deliveryCostCalculator;
+        this.paymentService = paymentService;
     }
 
     // US4.1 and US4.2: Original method - kept for backward compatibility
@@ -171,10 +188,46 @@ public class OrderService {
         order.cancel();
     }
 
-    // US3.1: Assign a specific driver to an order. No distance is available,
-    // so the order only accepts drivers that can be verified without one
-    // (see Order#assignDriver(Driver)); distance-limited vehicles must use
-    // assignDriver(order, driver, distance).
+    /**
+     * Processes payment for an order using the selected payment method.
+     *
+     * @param order the order to pay for
+     * @param method the selected payment method
+     * @return the completed payment
+     * @throws IllegalArgumentException if the order or payment method is null
+     * @throws IllegalStateException if the order already has a payment
+     */
+    public Payment processPayment(Order order, PaymentMethod method) {
+
+        if (order == null) {
+            throw new IllegalArgumentException("Null Order");
+        }
+
+        if (method == null) {
+            throw new IllegalArgumentException("Null Payment Method");
+        }
+
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            throw new IllegalStateException(
+                    "Cannot process payment for a cancelled order"
+            );
+        }
+
+        if (order.getPayment() != null) {
+            throw new IllegalStateException("Order already has a payment");
+        }
+
+        Payment payment = paymentService.processPayment(
+                order.getTotal(),
+                method
+        );
+
+        order.recordPayment(payment);
+
+        return payment;
+    }
+
+    // US3.1: Assign a specific driver to an order.
     public void assignDriver(Order order, Driver driver) {
 
         if (order == null) {
@@ -192,18 +245,9 @@ public class OrderService {
      * US5.4: Assigns a specific driver to an order only if the driver's
      * vehicle type can handle the delivery of the given distance.
      *
-     * <p>This is the assignment method to use for bicycle, motorcycle and
-     * electric vehicle drivers, whose rules depend on the distance. The
-     * eligibility check itself is enforced by the order, so it cannot be
-     * skipped through any other assignment method.</p>
-     *
      * @param order the order to deliver
      * @param driver the driver to assign
      * @param distance the delivery distance in kilometres
-     * @throws IllegalArgumentException if an argument is null or the distance
-     *         is not positive and finite
-     * @throws IllegalStateException if the driver's vehicle cannot handle the
-     *         delivery, or the driver cannot be assigned
      */
     public void assignDriver(Order order, Driver driver, double distance) {
 
@@ -238,8 +282,6 @@ public class OrderService {
             throw new IllegalArgumentException("Null Driver Selection Strategy");
         }
 
-        // Without a distance, only drivers verifiable from the order alone
-        // are eligible (plain drivers, and cars within their capacity)
         List<Driver> eligibleDrivers = new ArrayList<>();
 
         for (Driver driver : drivers) {
@@ -318,12 +360,6 @@ public class OrderService {
     /**
      * US4.3: Calculates the final price of an order using the given pricing
      * strategy.
-     *
-     * <p>The strategy is applied to the food subtotal only, and the delivery
-     * cost is then added unchanged. The delivery cost of an express order
-     * already contains the Express surcharge, so the surcharge is counted
-     * exactly once. The order is not modified, and the result can differ from
-     * {@link Order#getTotal()}, which is not affected by pricing strategies.</p>
      *
      * @param order the order to price
      * @param strategy the strategy applied to the food subtotal

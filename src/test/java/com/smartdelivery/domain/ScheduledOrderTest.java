@@ -10,6 +10,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class ScheduledOrderTest {
 
@@ -198,5 +199,34 @@ class ScheduledOrderTest {
         order.markDelivered();
 
         assertEquals(OrderStatus.DELIVERED, order.getStatus());
+    }
+
+    @Test
+    void usesMockedClockToValidateDeliveryTime() {
+
+        Clock mockedClock = mock(Clock.class);
+
+        when(mockedClock.instant()).thenReturn(
+                Instant.parse("2026-11-07T10:00:00Z")
+        );
+
+        when(mockedClock.getZone()).thenReturn(ZoneOffset.UTC);
+
+        LocalDateTime deliveryTime =
+                LocalDateTime.of(2026, 11, 7, 12, 0);
+
+        OrderItem item = new OrderItem(
+                new MenuItem("Pizza", 15, true), 1
+        );
+
+        ScheduledOrder order = new ScheduledOrder(
+                List.of(item), 5, deliveryTime, mockedClock
+        );
+
+        assertNotNull(order);
+        assertEquals(deliveryTime, order.getScheduledDeliveryTime());
+
+        verify(mockedClock).instant();
+        verify(mockedClock).getZone();
     }
 }
