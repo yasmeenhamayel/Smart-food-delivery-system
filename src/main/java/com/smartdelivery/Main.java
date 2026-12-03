@@ -1,4 +1,3 @@
-
 package com.smartdelivery;
 
 import com.smartdelivery.domain.*;
@@ -12,6 +11,10 @@ import com.smartdelivery.service.NotificationService;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Scanner;
@@ -20,6 +23,21 @@ import java.util.Set;
 public class Main {
 
     private static final double COST_PER_KM = 2.0;
+
+    // Fixed Express surcharge in NIS; the customer cannot change it
+    private static final double EXPRESS_FEE = 5.0;
+
+    // Format used when the customer enters a scheduled delivery time
+    private static final DateTimeFormatter DATE_TIME_FORMAT =
+            DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm")
+                    .withResolverStyle(ResolverStyle.STRICT);
+
+    // Order types the customer can choose from the CLI
+    private enum CliOrderType {
+        STANDARD,
+        EXPRESS,
+        SCHEDULED
+    }
 
     public static void main(String[] args) {
 
@@ -177,9 +195,13 @@ public class Main {
             System.out.println("\n========== CUSTOMER MENU ==========");
             System.out.println("1. Browse Restaurants");
             System.out.println("2. View Restaurant Menu");
-            System.out.println("3. Place Order");
+            System.out.println("3. Place Standard Order");
             System.out.println("4. View My Previous Orders");
             System.out.println("5. Logout");
+            System.out.println(
+                    "6. Place Express Order (extra fee: " + EXPRESS_FEE + ")"
+            );
+            System.out.println("7. Place Scheduled Order");
             System.out.print("Choose an option: ");
 
             String choice = scanner.nextLine();
@@ -207,7 +229,8 @@ public class Main {
                             restaurants,
                             customerUsername,
                             orders,
-                            orderRepository
+                            orderRepository,
+                            CliOrderType.STANDARD
                     );
                     break;
 
@@ -218,6 +241,32 @@ public class Main {
                 case "5":
                     System.out.println("Logged out successfully.");
                     running = false;
+                    break;
+
+                case "6":
+                    placeOrder(
+                            scanner,
+                            restaurantService,
+                            menuService,
+                            restaurants,
+                            customerUsername,
+                            orders,
+                            orderRepository,
+                            CliOrderType.EXPRESS
+                    );
+                    break;
+
+                case "7":
+                    placeOrder(
+                            scanner,
+                            restaurantService,
+                            menuService,
+                            restaurants,
+                            customerUsername,
+                            orders,
+                            orderRepository,
+                            CliOrderType.SCHEDULED
+                    );
                     break;
 
                 default:
@@ -324,7 +373,7 @@ public class Main {
         }
     }
 
-    // Place a standard order
+    // Place a standard, express or scheduled order
     private static void placeOrder(
             Scanner scanner,
             RestaurantService restaurantService,
@@ -332,7 +381,8 @@ public class Main {
             List<Restaurant> restaurants,
             String customerUsername,
             List<OrderRecord> orders,
-            OrderRepository orderRepository) {
+            OrderRepository orderRepository,
+            CliOrderType orderType) {
 
         Restaurant selectedRestaurant =
                 selectRestaurant(scanner, restaurantService, restaurants);
@@ -424,6 +474,16 @@ public class Main {
                 "Enter delivery distance in kilometers: "
         );
 
+        LocalDateTime scheduledTime = null;
+
+        if (orderType == CliOrderType.SCHEDULED) {
+            scheduledTime = readDateTime(
+                    scanner,
+                    "Enter scheduled delivery date and time "
+                            + "(yyyy-MM-dd HH:mm): "
+            );
+        }
+
         try {
 
             Address address = new Address(
@@ -444,12 +504,38 @@ public class Main {
                     deliveryCostCalculator
             );
 
-            Order order = orderService.placeStandardOrder(
-                    selectedRestaurant,
-                    orderItems,
-                    address,
-                    distance
-            );
+            Order order;
+
+            switch (orderType) {
+
+                case EXPRESS:
+                    order = orderService.placeExpressOrder(
+                            selectedRestaurant,
+                            orderItems,
+                            address,
+                            distance,
+                            EXPRESS_FEE
+                    );
+                    break;
+
+                case SCHEDULED:
+                    order = orderService.placeScheduledOrder(
+                            selectedRestaurant,
+                            orderItems,
+                            address,
+                            distance,
+                            scheduledTime
+                    );
+                    break;
+
+                default:
+                    order = orderService.placeStandardOrder(
+                            selectedRestaurant,
+                            orderItems,
+                            address,
+                            distance
+                    );
+            }
 
             System.out.println("\n========== ORDER CONFIRMED ==========");
 
@@ -488,6 +574,23 @@ public class Main {
             System.out.println("Total weight: " + order.getTotalWeight());
             System.out.println("Order status: " + order.getStatus());
 
+            if (orderType == CliOrderType.EXPRESS) {
+
+                System.out.println("Order type: EXPRESS");
+                System.out.println(
+                        "Express fee (included in delivery cost): "
+                                + EXPRESS_FEE
+                );
+
+            } else if (orderType == CliOrderType.SCHEDULED) {
+
+                System.out.println("Order type: SCHEDULED");
+                System.out.println(
+                        "Scheduled delivery: "
+                                + scheduledTime.format(DATE_TIME_FORMAT)
+                );
+            }
+
             // Create a record for saving
             OrderRecord record = new OrderRecord(
                     customerUsername,
@@ -505,7 +608,13 @@ public class Main {
             );
 
             record.setItemDetails(itemDetails);
-            record.setOrderType("STANDARD");
+            record.setOrderType(orderType.name());
+
+            if (orderType == CliOrderType.EXPRESS) {
+                record.setExpressFee(EXPRESS_FEE);
+            } else if (orderType == CliOrderType.SCHEDULED) {
+                record.setScheduledDeliveryTime(scheduledTime.toString());
+            }
 
             // Save the order
             orders.add(record);
@@ -548,6 +657,19 @@ public class Main {
 
                 if (order.getOrderType() != null) {
                     System.out.println("Order type: " + order.getOrderType());
+                }
+
+                if (order.getExpressFee() != null) {
+                    System.out.println(
+                            "Express fee: " + order.getExpressFee()
+                    );
+                }
+
+                if (order.getScheduledDeliveryTime() != null) {
+                    System.out.println(
+                            "Scheduled delivery: "
+                                    + order.getScheduledDeliveryTime()
+                    );
                 }
 
                 System.out.println("Items:");
@@ -624,6 +746,32 @@ public class Main {
             } catch (NumberFormatException e) {
 
                 System.out.println("Please enter a valid number.");
+            }
+        }
+    }
+
+    // Read a delivery date and time in the format yyyy-MM-dd HH:mm
+    private static LocalDateTime readDateTime(
+            Scanner scanner,
+            String message) {
+
+        while (true) {
+
+            System.out.print(message);
+
+            try {
+
+                return LocalDateTime.parse(
+                        scanner.nextLine().trim(),
+                        DATE_TIME_FORMAT
+                );
+
+            } catch (DateTimeParseException e) {
+
+                System.out.println(
+                        "Please enter a valid date and time "
+                                + "in the format yyyy-MM-dd HH:mm."
+                );
             }
         }
     }

@@ -1,4 +1,3 @@
-
 package com.smartdelivery;
 
 import org.junit.jupiter.api.AfterEach;
@@ -12,7 +11,10 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MainTest {
@@ -174,5 +176,168 @@ class MainTest {
         assertTrue(result.contains("Please enter a valid number."));
         assertTrue(result.contains("MY PREVIOUS ORDERS"));
         assertTrue(result.contains("Logged out successfully."));
+    }
+
+    // =========================
+    // Order types in the CLI
+    // =========================
+
+    private static final DateTimeFormatter INPUT_FORMAT =
+            DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm");
+
+    private String readOrdersFile() throws Exception {
+
+        if (Files.exists(ordersFile)) {
+            return Files.readString(ordersFile, StandardCharsets.UTF_8);
+        }
+
+        return "";
+    }
+
+    private int countOccurrences(String text, String part) {
+
+        int count = 0;
+        int index = text.indexOf(part);
+
+        while (index >= 0) {
+            count++;
+            index = text.indexOf(part, index + part.length());
+        }
+
+        return count;
+    }
+
+    // Menu option, then restaurant 1, item 1, quantity 1, finish items,
+    // address, no details, and a 5 km distance.
+    private String orderInput(String menuOption) {
+
+        return "customer\n" +
+                "customer123\n" +
+                menuOption + "\n" +
+                "1\n" +
+                "1\n" +
+                "1\n" +
+                "0\n" +
+                "Nablus\n" +
+                "Rafidia\n" +
+                "Main Street\n" +
+                "\n" +
+                "5\n";
+    }
+
+    @Test
+    void customerMenuOffersAllThreeOrderTypes() throws Exception {
+
+        String result = runMain("customer\ncustomer123\n5\n");
+
+        assertTrue(result.contains("Place Standard Order"));
+        assertTrue(result.contains("Place Express Order"));
+        assertTrue(result.contains("Place Scheduled Order"));
+    }
+
+    @Test
+    void standardOrderIsSavedWithStandardType() throws Exception {
+
+        String key = "\"orderType\" : \"STANDARD\"";
+        int before = countOccurrences(readOrdersFile(), key);
+
+        String result = runMain(orderInput("3") + "5\n");
+
+        assertTrue(result.contains("ORDER CONFIRMED"));
+        assertTrue(result.contains("Order saved successfully."));
+        assertEquals(before + 1,
+                countOccurrences(readOrdersFile(), key));
+    }
+
+    @Test
+    void expressOrderUsesFixedFeeAndIsSaved() throws Exception {
+
+        String typeKey = "\"orderType\" : \"EXPRESS\"";
+        String feeKey = "\"expressFee\" : 5.0";
+
+        String savedBefore = readOrdersFile();
+
+        String result = runMain(orderInput("6") + "5\n");
+
+        assertTrue(result.contains("ORDER CONFIRMED"));
+        assertTrue(result.contains("Order type: EXPRESS"));
+        assertTrue(result.contains(
+                "Express fee (included in delivery cost): 5.0"));
+        assertTrue(result.contains("Order saved successfully."));
+
+        String savedAfter = readOrdersFile();
+
+        assertEquals(countOccurrences(savedBefore, typeKey) + 1,
+                countOccurrences(savedAfter, typeKey));
+        assertEquals(countOccurrences(savedBefore, feeKey) + 1,
+                countOccurrences(savedAfter, feeKey));
+    }
+
+    @Test
+    void scheduledOrderWithFutureTimeIsSaved() throws Exception {
+
+        LocalDateTime future = LocalDateTime.now()
+                .plusDays(1).withSecond(0).withNano(0);
+
+        String typeKey = "\"orderType\" : \"SCHEDULED\"";
+        String timeKey = "\"scheduledDeliveryTime\" : \""
+                + future + "\"";
+
+        String savedBefore = readOrdersFile();
+
+        String result = runMain(
+                orderInput("7") + future.format(INPUT_FORMAT) + "\n5\n"
+        );
+
+        assertTrue(result.contains("ORDER CONFIRMED"));
+        assertTrue(result.contains("Order type: SCHEDULED"));
+        assertTrue(result.contains(
+                "Scheduled delivery: " + future.format(INPUT_FORMAT)));
+        assertTrue(result.contains("Order saved successfully."));
+
+        String savedAfter = readOrdersFile();
+
+        assertEquals(countOccurrences(savedBefore, typeKey) + 1,
+                countOccurrences(savedAfter, typeKey));
+        assertEquals(countOccurrences(savedBefore, timeKey) + 1,
+                countOccurrences(savedAfter, timeKey));
+    }
+
+    @Test
+    void scheduledOrderWithPastTimeIsRejectedAndNotSaved()
+            throws Exception {
+
+        String typeKey = "\"orderType\" : \"SCHEDULED\"";
+        int before = countOccurrences(readOrdersFile(), typeKey);
+
+        String result = runMain(
+                orderInput("7") + "2020-01-01 10:00\n5\n"
+        );
+
+        assertTrue(result.contains("Order rejected"));
+        assertTrue(result.contains(
+                "Scheduled delivery time must be in the future"));
+        assertTrue(!result.contains("Order saved successfully."));
+        assertEquals(before,
+                countOccurrences(readOrdersFile(), typeKey));
+    }
+
+    @Test
+    void scheduledOrderAsksAgainForInvalidDateFormat() throws Exception {
+
+        LocalDateTime future = LocalDateTime.now()
+                .plusDays(1).withSecond(0).withNano(0);
+
+        String result = runMain(
+                orderInput("7")
+                        + "tomorrow\n"
+                        + "2026-02-30 10:00\n"
+                        + future.format(INPUT_FORMAT) + "\n"
+                        + "5\n"
+        );
+
+        assertTrue(result.contains(
+                "Please enter a valid date and time"));
+        assertTrue(result.contains("Order saved successfully."));
     }
 }
